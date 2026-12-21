@@ -10,5 +10,5 @@
       "includeFiles": "backend/**"
     }
   },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index?__path=$1" }]
 }
