@@ -1,5 +1,7 @@
 # Weather-aware truck routing
 
+**Live app:** https://weather-aware-truck-routing-two-blue.vercel.app
+
 Enter an origin, destination, departure time and load. The app finds three truck routes, checks
 the forecast at each checkpoint for the time the truck gets there, and recommends one.
 
