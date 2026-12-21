@@ -9,6 +9,7 @@ FROM python:3.14-slim
 # "nobody" has no home folder, and gunicorn wants one for its control socket.
 ENV PYTHONUNBUFFERED=1 HOME=/tmp
 WORKDIR /app/backend
+COPY requirements.txt /app/
 COPY backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ ./

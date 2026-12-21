@@ -1,1 +1,6 @@
--r backend/requirements.txt
+# Runtime packages, here at the top so Vercel's Python function finds them.
+Django==6.1.4
+djangorestframework==3.18.3
+requests==2.34.2
+whitenoise==6.12.0
+tzdata==2026.6
