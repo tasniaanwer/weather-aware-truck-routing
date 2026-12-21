@@ -26,9 +26,13 @@ Tests: `DJANGO_DEBUG=1 python manage.py test` in `backend`, `npm test` in `front
 
 ## Deploy
 
-The Dockerfile builds the frontend and serves it from Django, so there is one service.
-On Render, choose New > Blueprint and pick this repository; `render.yaml` does the rest.
-Elsewhere, set `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS`.
+**Vercel.** Import this repository; `vercel.json` does the rest, with no settings to change.
+The React build is served as static files and `/api/*` goes to one Python function
+(`api/index.py`) running Django.
+
+**Render or any Docker host.** The Dockerfile builds the frontend and serves it from Django, so
+there is one service. On Render, choose New > Blueprint and pick this repository; `render.yaml`
+does the rest. Elsewhere, set `DJANGO_SECRET_KEY` and `DJANGO_ALLOWED_HOSTS`.
 
 ## How it works
 
