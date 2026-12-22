@@ -115,7 +115,7 @@ export default function App() {
       <div className="panel glass" data-covers="left">
         <header>
           <h1>Truck routes by weather</h1>
-          {!plan && <p>Compare routes by the weather you will meet when you get there.</p>}
+          {!plan && <p>Compare routes by the weather you will meet when you get there. Trips in the US, Canada and Mexico.</p>}
         </header>
 
         {showResults && (

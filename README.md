@@ -5,6 +5,9 @@
 Enter an origin, destination, departure time and load. The app finds three truck routes, checks
 the forecast at each checkpoint for the time the truck gets there, and recommends one.
 
+Trips run within the US, Canada and Mexico, in the brief's units: miles, mph, in/hr and pounds.
+Place search is limited to those countries; the routing, weather and map services themselves are worldwide.
+
 React, TypeScript and MapLibre on the front; Django REST Framework behind. No API keys, no database.
 
 ## Run it

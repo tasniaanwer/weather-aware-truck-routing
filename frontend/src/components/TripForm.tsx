@@ -26,7 +26,7 @@ async function resolve({ text, place }: Draft) {
   if (!typed) throw new Error('Enter both an origin and a destination.')
   if (typed.length < 3) throw new Error(`“${typed}” is too short. Type the full city name.`)
   const [best] = await searchPlaces(typed)
-  if (!best) throw new Error(`No place found for “${typed}”. Check the spelling or add a state.`)
+  if (!best) throw new Error(`No place found for “${typed}” in the US, Canada or Mexico. Check the spelling or add a state.`)
   return best
 }
 
