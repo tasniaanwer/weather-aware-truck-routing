@@ -42,3 +42,7 @@ class RecommendTests(SimpleTestCase):
         self.assertEqual(result["distances"], {"level": "High-risk", "best_mi": 10, "next_mi": 20})
         result = recommend([route("a", hours=11), route("b", hours=10)])[1]
         self.assertIsNone(result["distances"])
+
+    def test_average_risk_reason_shows_two_decimals(self):
+        result = recommend([route("a", average=0.05, hours=5), route("b", average=0.0)])[1]
+        self.assertIn("0.00 against 0.05", result["reason"])

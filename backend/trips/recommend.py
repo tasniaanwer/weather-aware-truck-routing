@@ -32,7 +32,10 @@ def _reason(best, runner_up):
         if i < 3:
             return f"Fewest {LEVEL_NAMES[i]} miles: {a:,} against {b:,} on the next best route."
         if i == 3:
-            return f"Equal on Severe and High miles, with lower average risk: {a} against {b}."
+            return (
+                "Equal on Severe and High miles, with lower average risk: "
+                f"{a:.2f} against {b:.2f}."
+            )
         minutes = max(1, round((b - a) / 60))
         saving = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
         return f"Weather risk matches the next best route, and this one is {saving} faster."
