@@ -14,8 +14,9 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { clockTime, dayTime, duration, miles } from '../lib/format'
+import { clockTime, dayTime, duration } from '../lib/format'
 import { bounds, labelPoint, mileAtTime, pointAtMile, sliceRoute } from '../lib/geo'
+import { distance, rain, snow, speed, UNIT, type Units, useUnits } from '../lib/units'
 import { HeatField } from '../lib/heat'
 import { LEVEL_COLOR, LEVEL_LABEL } from '../lib/levels'
 import type { Checkpoint, Heatmap, LayerName, Plan, Route } from '../lib/types'
@@ -75,35 +76,45 @@ function element(tag: string, className: string, ...children: (string | Node)[])
   return node
 }
 
-function popupContent(c: Checkpoint) {
+function popupContent(c: Checkpoint, units: Units) {
+  const unit = UNIT[units]
   const swatch = element('i', '')
   swatch.style.background = LEVEL_COLOR[c.level]
-  const cause = c.level === 'LOW' ? '' : `, from ${c.cause}${c.load_adjusted ? ' with this load' : ''}`
+  const cause =
+    c.level === 'LOW' ? '' : `, from ${c.cause}${c.load_adjusted ? ' with this load' : ''}`
   return element(
     'div',
     'popup',
     element('strong', '', dayTime(c.eta, c.timezone)),
     element('span', 'level', swatch, `${LEVEL_LABEL[c.level]}${cause}`),
-    element('span', '', `Mile ${Math.round(c.mile)}`),
-    element('span', '', `Wind ${c.wind_mph} mph, gusts ${c.gust_mph}`),
-    element('span', '', `Rain ${c.rain_in_hr} in/hr, snow ${c.snow_in_hr} in/hr`),
+    element('span', '', `At ${distance(c.mile, units)}`),
+    element(
+      'span',
+      '',
+      `Wind ${speed(c.wind_mph, units)} ${unit.speed}, gusts ${speed(c.gust_mph, units)}`,
+    ),
+    element(
+      'span',
+      '',
+      `Rain ${rain(c.rain_in_hr, units)} ${unit.rain}, snow ${snow(c.snow_in_hr, units)} ${unit.snow}`,
+    ),
   )
 }
 
 /** What each route's label says, so the routes can be compared on the map alone. */
-function labelContent(route: Route, recommended: boolean) {
+function labelContent(route: Route, recommended: boolean, units: Units) {
   const swatch = element('i', '')
   swatch.style.background = LEVEL_COLOR[route.worst_level]
   const worst = LEVEL_LABEL[route.worst_level]
   return [
     ...(recommended ? [element('span', 'route-label-best', 'Recommended')] : []),
     element('b', '', duration(route.duration_s)),
-    element('span', '', `${route.name}, ${miles(route.distance_mi)}`),
+    element('span', '', `${route.name}, ${distance(route.distance_mi, units)}`),
     element('span', 'level', swatch, route.worst_level === 'LOW' ? 'Low risk' : `Up to ${worst}`),
   ]
 }
 
-const UNITED_STATES = new LngLatBounds([-124, 26], [-68, 48])
+const WORLD = new LngLatBounds([-150, -45], [165, 68])
 
 /** Space the floating panels take up, so routes are centred in the part you can see. */
 function coveredEdges(container: HTMLElement) {
@@ -197,6 +208,7 @@ export default function MapView(props: Props) {
   const popup = useRef<Popup | null>(null)
   const truck = useRef<Marker | null>(null)
   const selected = plan?.routes.find((r) => r.id === selectedId) ?? null
+  const units = useUnits()
 
   useEffect(() => {
     const instance = new MapLibre({
@@ -214,7 +226,7 @@ export default function MapView(props: Props) {
       }),
       'top-right',
     )
-    showArea(instance, UNITED_STATES, 0)
+    showArea(instance, WORLD, 0)
     // Single tiles may fail harmlessly; only a missing style leaves the map blank.
     instance.on('error', () => {
       if (!instance.isStyleLoaded() && !instance.getLayer('hit')) setUnreachable(true)
@@ -237,7 +249,7 @@ export default function MapView(props: Props) {
       const c = plan.routes.find((r) => r.id === routeId)?.checkpoints[index]
       if (!c) return
       popup.current ??= new Popup({ closeButton: false, offset: 10, maxWidth: '280px' })
-      popup.current.setLngLat([c.lon, c.lat]).setDOMContent(popupContent(c)).addTo(map)
+      popup.current.setLngLat([c.lon, c.lat]).setDOMContent(popupContent(c, units)).addTo(map)
     }
     const subscriptions = [
       map.on('click', 'hit', (event) => onSelect(event.features![0].properties.route)),
@@ -257,7 +269,7 @@ export default function MapView(props: Props) {
       subscriptions.forEach((s) => s.unsubscribe())
       popup.current?.remove()
     }
-  }, [map, plan, onSelect])
+  }, [map, plan, onSelect, units])
 
   useEffect(() => {
     if (!map || !plan) return
@@ -289,7 +301,7 @@ export default function MapView(props: Props) {
       const node = element(
         'button',
         `route-label${route.id === selectedId ? ' is-selected' : ''}`,
-        ...labelContent(route, route.id === plan.recommendation.route_id),
+        ...labelContent(route, route.id === plan.recommendation.route_id, units),
       )
       node.addEventListener('click', (event) => {
         event.stopPropagation()
@@ -301,7 +313,7 @@ export default function MapView(props: Props) {
         .addTo(map)
     })
     return () => labels.forEach((label) => label.remove())
-  }, [map, plan, selectedId, onSelect])
+  }, [map, plan, selectedId, onSelect, units])
 
   const field = useMemo(() => (plan ? new HeatField(plan.corridor, plan.routes) : null), [plan])
 
@@ -346,8 +358,11 @@ export default function MapView(props: Props) {
     if (!map || !focus) return
     map.easeTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.getZoom(), 7) })
     popup.current ??= new Popup({ closeButton: false, offset: 10, maxWidth: '280px' })
-    popup.current.setLngLat([focus.lon, focus.lat]).setDOMContent(popupContent(focus)).addTo(map)
-  }, [map, focus])
+    popup.current
+      .setLngLat([focus.lon, focus.lat])
+      .setDOMContent(popupContent(focus, units))
+      .addTo(map)
+  }, [map, focus, units])
 
   // A popup describes one route's checkpoint, so it goes when another route is chosen.
   useEffect(() => () => void popup.current?.remove(), [selectedId])

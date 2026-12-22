@@ -24,8 +24,8 @@ def _by_name(query):
 def search(query):
     key = f"places:{sha256(query.lower().encode()).hexdigest()}"
     if (found := cache.get(key)) is None:
-        # Photon puts many ZIP codes in the wrong town.
-        is_zip = re.fullmatch(r"[0-9]{5}", query)
-        found = (towns.by_zip(query) if is_zip else _by_name(query))[:LIMIT]
+        # Photon puts many postcodes in the wrong town.
+        by_postcode = towns.by_postcode(query) if re.fullmatch(r"[0-9]{4,6}", query) else []
+        found = (by_postcode or _by_name(query))[:LIMIT]
         cache.set(key, found, 60 if cache.get(PHOTON_DOWN) else 24 * 3600)
     return found

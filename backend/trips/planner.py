@@ -1,11 +1,12 @@
 """Turn a trip request into scored, ranked routes."""
+import re
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from zoneinfo import ZoneInfo
 
 from . import corridor
 from .errors import TripError
-from .geo import interpolate, simplify
+from .geo import distance, interpolate, simplify
 from .providers import open_meteo
 from .recommend import recommend
 from .risk import Level, assess, severities
@@ -13,7 +14,9 @@ from .route_options import ROUTE_COUNT, find_routes
 
 FORECAST_DAYS = 14  # the trip must end inside this
 HEATMAP_HOURS = 48
-MAX_CHECKPOINTS = 360  # with the heatmap grid, stays under 600 forecasts a minute
+INTERVALS = (10, 25, 50)  # miles between checkpoints
+MAX_CHECKPOINTS = 360
+ROAD_FACTOR = 1.3  # a long trip by road, against the straight line  # with the heatmap grid, stays under 600 forecasts a minute
 
 
 def checkpoint_miles(total, interval):
@@ -31,22 +34,60 @@ def covered_stretches(marks):
     return list(zip(edges, edges[1:]))
 
 
+# A road number written as one word: N1, M5, BR-116, NH48A.
+ROAD_NUMBER = re.compile(r"[A-Z]{1,3}-?[0-9]+[A-Za-z]?")
+# International numbers laid over national roads: E 15 runs on A 6, AH2 on N2.
+OVERLAYS = {"E", "AH", "TAH"}
+NUMBERED_SHARE = 0.3  # below this share of the trip, a route is named by its roads' names
+NAMED_SHARE = 0.1  # the least share of the trip a named road needs to name the route
+
+
 def _highway_number(road):
-    """'I 80 West' -> 'I-80', 'US 30' -> 'US 30', 'West 5th Avenue' -> None."""
+    """'I 80 West' -> 'I-80', 'US 30' -> 'US 30', 'N1' -> 'N1', '27' -> 'Road 27',
+    'West 5th Avenue' -> None."""
     words = road.replace("Interstate", "I").split()
+    if len(words) == 1 and ROAD_NUMBER.fullmatch(words[0]):
+        return words[0]
+    if len(words) == 1 and words[0].isdigit():
+        return f"Road {words[0]}"
     for prefix, number in zip(words, words[1:]):
-        if prefix.isupper() and len(prefix) <= 3 and number[0].isdigit():
+        if prefix.isalpha() and prefix.isupper() and len(prefix) <= 3 and number[0].isdigit():
             return f"I-{number}" if prefix == "I" else f"{prefix} {number}"
     return None
 
 
+def _is_overlay(number):
+    return number.split()[0].rstrip("-0123456789") in OVERLAYS
+
+
+def _is_latin(name):
+    """Latin letters, accents included, so the name reads the same as the rest of the page."""
+    return all(ord(char) < 0x250 for char in name)
+
+
+def _by_miles(roads):
+    return sorted(roads, key=roads.get, reverse=True)
+
+
 def _highways(path):
-    """Numbered highways on a path, most miles first."""
-    roads = {}
+    """The roads worth naming a path by, most miles first.
+
+    Road numbers where most of the way is numbered; otherwise the longest named roads,
+    such as an expressway known only by its name.
+    """
+    total = path.miles[-1]
+    numbered, named = {}, {}
     for name, miles in path.road_miles.items():
         if label := _highway_number(name):
-            roads[label] = max(roads.get(label, 0), miles)
-    return sorted(roads, key=roads.get, reverse=True)
+            numbered[label] = max(numbered.get(label, 0), miles)
+        elif miles >= NAMED_SHARE * total:
+            named[name] = miles
+    numbered = {n: m for n, m in numbered.items() if not _is_overlay(n)} or numbered
+    if sum(numbered.values()) >= NUMBERED_SHARE * total:
+        return _by_miles(numbered)
+    # Map data often has a road's name both in the local script and in Latin letters.
+    named = {n: m for n, m in named.items() if _is_latin(n)} or named
+    return _by_miles(named) + _by_miles(numbered)
 
 
 def route_names(paths):
@@ -136,7 +177,28 @@ def _notice(count):
     return f"Only {count} sensible truck {noun} found for this trip."
 
 
+def _check_count(count, interval_mi, at_least=""):
+    if count <= MAX_CHECKPOINTS:
+        return
+    advice = (
+        "Choose a wider spacing."
+        if interval_mi < max(INTERVALS)
+        else "Plan it in two parts, with a stop in between."
+    )
+    raise TripError(
+        f"This trip needs {at_least}{count} checkpoints at {interval_mi}-mile spacing, more than the "
+        f"free weather service allows at once. {advice}"
+    )
+
+
+def _check_length(straight_miles, interval_mi):
+    """Turn away a trip that is plainly too long before the slow search for its routes."""
+    road_miles = ROAD_FACTOR * straight_miles
+    _check_count(ROUTE_COUNT * ceil(road_miles / interval_mi), interval_mi, "about ")
+
+
 def plan(origin, destination, departure_local, load_lb, interval_mi):
+    _check_length(distance(origin, destination), interval_mi)
     tz_name = open_meteo.timezone_at(origin)
     departure = localize(departure_local, tz_name)
     check_departure(departure)  # before the slow routing calls
@@ -145,11 +207,7 @@ def plan(origin, destination, departure_local, load_lb, interval_mi):
     check_departure(departure, longest)
 
     marks = [checkpoint_miles(p.miles[-1], interval_mi) for p in paths]
-    if (count := sum(map(len, marks))) > MAX_CHECKPOINTS:
-        raise TripError(
-            f"This trip needs {count} checkpoints at {interval_mi}-mile spacing, more than the "
-            "free weather service allows at once. Choose a wider spacing."
-        )
+    _check_count(sum(map(len, marks)), interval_mi)
     positions = [_positions(p, m) for p, m in zip(paths, marks)]
     weather = iter(
         open_meteo.forecasts(sum(positions, []), departure, departure + timedelta(seconds=longest))

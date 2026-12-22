@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import { searchPlaces } from '../lib/api'
 import type { Place, PlanRequest } from '../lib/types'
+import {
+  fromWeight,
+  KG_PER_LB,
+  toDistance,
+  toWeight,
+  UNIT,
+  type Units,
+  useUnits,
+} from '../lib/units'
 import { PlaceInput } from './PlaceInput'
 
 interface Props {
@@ -9,6 +18,8 @@ interface Props {
 }
 
 type Draft = { text: string; place: Place | null }
+
+const MAX_LOAD_LB = 60_000
 
 const picked = (place: Place): Draft => ({ text: place.label, place })
 
@@ -26,19 +37,26 @@ async function resolve({ text, place }: Draft) {
   if (!typed) throw new Error('Enter both an origin and a destination.')
   if (typed.length < 3) throw new Error(`“${typed}” is too short. Type the full city name.`)
   const [best] = await searchPlaces(typed)
-  if (!best) throw new Error(`No place found for “${typed}” in the US, Canada or Mexico. Check the spelling or add a state.`)
+  if (!best)
+    throw new Error(`No place found for “${typed}”. Check the spelling or add the country.`)
   return best
 }
 
 export function TripForm({ busy, onSubmit }: Props) {
   const [origin, setOrigin] = useState(
-    picked({ label: 'Chicago, Illinois', lat: 41.87556, lon: -87.62442 }),
+    picked({ label: 'Chicago, Illinois, United States', lat: 41.87556, lon: -87.62442 }),
   )
   const [destination, setDestination] = useState(
-    picked({ label: 'Denver, Colorado', lat: 39.73924, lon: -104.98486 }),
+    picked({ label: 'Denver, Colorado, United States', lat: 39.73924, lon: -104.98486 }),
   )
   const [departure, setDeparture] = useState(tomorrowMorning)
-  const [load, setLoad] = useState('42000')
+  const units = useUnits()
+  // The load as typed, in the units it was typed in, so switching units never loses it.
+  const [load, setLoad] = useState({ text: '42000', units: 'us' as Units })
+  const loadText =
+    load.units === units || load.text === ''
+      ? load.text
+      : String(toWeight(fromWeight(Number(load.text), load.units), units))
   const [interval, setInterval] = useState(25)
 
   async function prepare(): Promise<PlanRequest> {
@@ -50,7 +68,7 @@ export function TripForm({ busy, onSubmit }: Props) {
       origin: from,
       destination: to,
       departure_local: departure,
-      load_lb: Number(load),
+      load_lb: fromWeight(Number(load.text), load.units),
       interval_mi: interval,
     }
   }
@@ -81,7 +99,12 @@ export function TripForm({ busy, onSubmit }: Props) {
           onType={(text) => setDestination({ text, place: null })}
           onPick={(place) => setDestination(picked(place))}
         />
-        <button type="button" className="swap" aria-label="Swap origin and destination" onClick={swap}>
+        <button
+          type="button"
+          className="swap"
+          aria-label="Swap origin and destination"
+          onClick={swap}
+        >
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path d="M5 14V3M2 6l3-3 3 3M11 2v11M8 10l3 3 3-3" />
           </svg>
@@ -99,17 +122,17 @@ export function TripForm({ busy, onSubmit }: Props) {
           />
         </div>
         <div className="field">
-          <label htmlFor="load">Load, lb</label>
+          <label htmlFor="load">Load, {UNIT[units].weight}</label>
           <input
             id="load"
             type="number"
             required
             min={0}
-            max={60000}
+            max={units === 'us' ? MAX_LOAD_LB : Math.floor(MAX_LOAD_LB * KG_PER_LB)}
             step={1}
             inputMode="numeric"
-            value={load}
-            onChange={(event) => setLoad(event.target.value)}
+            value={loadText}
+            onChange={(event) => setLoad({ text: event.target.value, units })}
           />
         </div>
       </div>
@@ -123,7 +146,9 @@ export function TripForm({ busy, onSubmit }: Props) {
               checked={interval === value}
               onChange={() => setInterval(value)}
             />
-            <span>{value} mi</span>
+            <span>
+              {Math.round(toDistance(value, units))} {UNIT[units].distance}
+            </span>
           </label>
         ))}
       </fieldset>

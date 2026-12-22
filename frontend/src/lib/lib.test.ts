@@ -46,3 +46,17 @@ describe('heat colours', () => {
     expect([...COLOR_TABLE.slice(300 * 4, 300 * 4 + 3)]).toEqual([0xd1, 0x25, 0x3c])
   })
 })
+
+describe('units', () => {
+  it('shows figures in the chosen units and sends pounds', async () => {
+    const { distance, fromWeight, rain, snow, speed, weight } = await import('./units')
+    expect(distance(100, 'us')).toBe('100 mi')
+    expect(distance(100, 'metric')).toBe('161 km')
+    expect(distance(2.5, 'metric')).toBe('4 km')
+    expect(speed(25, 'metric')).toBe('40.2')
+    expect(rain(0.25, 'metric')).toBe('6.4')
+    expect(snow(1, 'metric')).toBe('2.5')
+    expect(fromWeight(20000, 'metric')).toBe(44092)
+    expect(weight(44092, 'metric')).toBe('20,000 kg')
+  })
+})

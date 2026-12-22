@@ -9,8 +9,9 @@ URL = "https://valhalla1.openstreetmap.de/route"
 MAX_LEG_MILES = 900  # the public server refuses truck legs above 1,500 km
 EMPTY_TRUCK_LB = 35_000
 LB_PER_TONNE = 2204.62
-NO_PATH = 442  # Valhalla error code
 LAST_RESORT_PENALTY_S = 40_000  # below 43,200 the engine may use "no trucks" roads
+# (metres around each point to look for a road, allow roads closed to trucks)
+ATTEMPTS = ((60, False), (1_500, False), (1_500, True))
 
 
 @dataclass
@@ -62,28 +63,32 @@ def _request(body):
 def route(start, end, load_lb, alternates=0, snap_end_to_highway=False):
     """Return one Path, plus up to `alternates` more when the engine finds them.
 
-    Roads mapped as closed to trucks are used only when there is no other way, and the
-    path is then marked `restricted`.
+    A town's centre is often a square or a pedestrian street, so when no route starts
+    there the engine may look further out for a road a truck can use. Roads mapped as
+    closed to trucks are used only when there is no other way, and the path is then
+    marked `restricted`.
     """
-    # The 60 m radius lets a point on a divided highway match either carriageway.
-    locations = [{"lat": p[0], "lon": p[1], "radius": 60} for p in (start, end)]
-    if snap_end_to_highway:
-        locations[1].update(radius=25_000, search_filter={"min_road_class": "trunk"})
     gross_tonnes = round((EMPTY_TRUCK_LB + load_lb) / LB_PER_TONNE, 1)
-    truck = {"weight": gross_tonnes}
-    body = {
-        "locations": locations,
-        "costing": "truck",
-        "costing_options": {"truck": truck},
-        "units": "miles",
-    }
-    if alternates:
-        body["alternates"] = alternates
-    status, data = _request(body)
-    restricted = status == 400 and data.get("error_code") == NO_PATH
-    if restricted:
-        truck["hgv_no_access_penalty"] = LAST_RESORT_PENALTY_S
+    status, data = 400, {}
+    for radius, restricted in ATTEMPTS:
+        # The radius lets a point on a divided highway match either carriageway.
+        locations = [{"lat": p[0], "lon": p[1], "radius": radius} for p in (start, end)]
+        if snap_end_to_highway:
+            locations[1].update(radius=25_000, search_filter={"min_road_class": "trunk"})
+        truck = {"weight": gross_tonnes}
+        if restricted:
+            truck["hgv_no_access_penalty"] = LAST_RESORT_PENALTY_S
+        body = {
+            "locations": locations,
+            "costing": "truck",
+            "costing_options": {"truck": truck},
+            "units": "miles",
+        }
+        if alternates:
+            body["alternates"] = alternates
         status, data = _request(body)
+        if status != 400:
+            break
     if status == 400:
         raise TripError("No truck route was found between these places.")
     trips = [data["trip"], *(a["trip"] for a in data.get("alternates", []))]

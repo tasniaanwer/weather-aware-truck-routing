@@ -49,7 +49,12 @@ export interface Plan {
   load_lb: number
   interval_mi: number
   routes: Route[]
-  recommendation: { route_id: string | null; reason: string }
+  recommendation: {
+    route_id: string | null
+    reason: string
+    /** Set when the reason compares distances, to show them in the driver's units. */
+    distances: { level: string; best_mi: number; next_mi: number } | null
+  }
   notice: string | null
   corridor: Corridor
 }

@@ -22,13 +22,15 @@ def rank_key(route):
     )
 
 
+LEVEL_NAMES = ("No Travel", "Severe", "High-risk")
+
+
 def _reason(best, runner_up):
-    labels = ("No Travel miles", "Severe miles", "High-risk miles")
     for i, (a, b) in enumerate(zip(rank_key(best), rank_key(runner_up))):
         if a == b:
             continue
         if i < 3:
-            return f"Fewest {labels[i]}: {a:,} against {b:,} on the next best route."
+            return f"Fewest {LEVEL_NAMES[i]} miles: {a:,} against {b:,} on the next best route."
         if i == 3:
             return f"Equal on Severe and High miles, with lower average risk: {a} against {b}."
         minutes = max(1, round((b - a) / 60))
@@ -55,4 +57,16 @@ def recommend(routes):
         reason = "The only route without a No Travel stretch."
     else:
         reason = _reason(best, others[0])
-    return [r["id"] for r in ranked], {"route_id": chosen, "reason": reason}
+    recommendation = {"route_id": chosen, "reason": reason, "distances": None}
+    if chosen and others and not _no_travel_miles(others[0]):
+        recommendation["distances"] = _distances(best, others[0])
+    return [r["id"] for r in ranked], recommendation
+
+
+def _distances(best, runner_up):
+    """The figures behind a reason that compares distances, so the page can show them in
+    the driver's units."""
+    for i, (a, b) in enumerate(zip(rank_key(best), rank_key(runner_up))):
+        if a != b:
+            return {"level": LEVEL_NAMES[i], "best_mi": a, "next_mi": b} if i < 3 else None
+    return None

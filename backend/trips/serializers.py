@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .corridor import MAX_POINTS
+from .planner import INTERVALS
 
 MAX_LOAD_LB = 60_000
 
@@ -28,7 +29,7 @@ class PlanSerializer(serializers.Serializer):
     destination = PlaceSerializer()
     departure_local = NaiveDateTimeField()
     load_lb = serializers.IntegerField(min_value=0, max_value=MAX_LOAD_LB)
-    interval_mi = serializers.ChoiceField(choices=[10, 25, 50])
+    interval_mi = serializers.ChoiceField(choices=INTERVALS)
 
     def validate(self, data):
         if data["origin"] == data["destination"]:

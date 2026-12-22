@@ -44,7 +44,7 @@ class PlaceSearchTests(SimpleTestCase):
     town = {
         "name": "Chicago",
         "admin1": "Illinois",
-        "country_code": "US",
+        "country": "United States",
         "feature_code": "PPLA2",
         "latitude": 41.85,
         "longitude": -87.65,
@@ -61,9 +61,9 @@ class PlaceSearchTests(SimpleTestCase):
         ):
             return [place["label"] for place in places.search(query)]
 
-    def feature(self, name, kind, state="Missouri", country="US"):
+    def feature(self, name, kind, state="Missouri", country="United States"):
         return {
-            "properties": {"name": name, "type": kind, "state": state, "countrycode": country},
+            "properties": {"name": name, "type": kind, "state": state, "country": country},
             "geometry": {"coordinates": [-90.2, 38.6]},
         }
 
@@ -72,21 +72,41 @@ class PlaceSearchTests(SimpleTestCase):
             self.feature("St. Louis Airport", "house"),
             self.feature("Saint Louis County", "county"),
             self.feature("Saint Louis", "city"),
-            self.feature("Saint-Louis", "city", "Grand Est", "FR"),
+            self.feature("Saint-Louis", "city", "Grand Est", "France"),
         ]
         labels = self.search("St. Louis", (200, {"features": found}))
-        self.assertEqual(labels, ["Saint Louis, Missouri", "St. Louis Airport, Missouri"])
+        self.assertEqual(
+            labels,
+            [
+                "Saint Louis, Missouri, United States",
+                "Saint-Louis, Grand Est, France",
+                "St. Louis Airport, Missouri, United States",
+            ],
+        )
 
-    def test_zip_code_gives_the_town_it_serves(self):
+    def test_postcode_gives_the_towns_it_serves_in_any_country(self):
         reply = {"results": [self.town]}
-        self.assertEqual(self.search("60601", towns_reply=reply), ["Chicago, Illinois 60601"])
-        self.assertEqual(self.search("99999", towns_reply={}), [])
+        self.assertEqual(
+            self.search("60601", towns_reply=reply), ["Chicago, Illinois 60601, United States"]
+        )
+        brussels = {**self.town, "name": "Brussels", "admin1": "Brussels Capital",
+                    "country": "Belgium", "postcodes": ["1000"]}
+        sofia = {**self.town, "name": "Sofia", "admin1": "Sofia-Capital",
+                 "country": "Bulgaria", "postcodes": ["1000"]}
+        self.assertEqual(
+            self.search("1000", towns_reply={"results": [brussels, sofia, self.town]}),
+            ["Brussels, Brussels Capital 1000, Belgium", "Sofia, Sofia-Capital 1000, Bulgaria"],
+        )
+
+    def test_unknown_postcode_is_searched_as_a_name(self):
+        self.assertEqual(self.search("99999", (200, {"features": []}), {}), [])
+        self.assertEqual(self.photon.call_count, 1)
 
     def test_towns_take_over_when_photon_is_down(self):
         mountain = {**self.town, "name": "Chicago Peak", "feature_code": "MT"}
         reply = {"results": [self.town, mountain]}
         down = ProviderError("down")
-        self.assertEqual(self.search("chicago", down, reply), ["Chicago, Illinois"])
+        self.assertEqual(self.search("chicago", down, reply), ["Chicago, Illinois, United States"])
         # The next search goes straight to the towns instead of waiting again.
-        self.assertEqual(self.search("chicag", down, reply), ["Chicago, Illinois"])
+        self.assertEqual(self.search("chicag", down, reply), ["Chicago, Illinois, United States"])
         self.assertEqual(self.photon.call_count, 0)

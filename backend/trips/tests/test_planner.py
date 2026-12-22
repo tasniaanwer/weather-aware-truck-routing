@@ -100,6 +100,29 @@ class PlanTests(SimpleTestCase):
         )
 
 
+    def name(self, road_miles, miles=100):
+        path = straight_path(miles)
+        path.road_miles = road_miles
+        return planner.route_names([path])[0]
+
+    def test_road_numbers_from_other_countries(self):
+        self.assertEqual(self.name({"N1": 83, "AH2": 80, "N105": 5}), "via N1 and N105")
+        self.assertEqual(self.name({"A 9": 87, "E 51": 37, "B 2": 2}), "via A 9 and B 2")
+        self.assertEqual(self.name({"BR-116": 90, "Rodovia Presidente Dutra": 90}), "via BR-116")
+        self.assertEqual(self.name({"27": 60, "TAH 1": 40, "21": 20}), "via Road 27 and Road 21")
+
+    def test_named_expressways_name_the_route_when_few_roads_are_numbered(self):
+        roads = {"Delhi - Vadodara Expressway": 57, "NH248A": 5, "Sardar Patel Marg": 8}
+        self.assertEqual(self.name(roads), "via Delhi - Vadodara Expressway and NH248A")
+        tokyo = {"新東名高速道路": 65, "Shin-Tomei Expressway": 65, "E1": 6}
+        self.assertEqual(self.name(tokyo), "via Shin-Tomei Expressway and E1")
+
+    def test_a_trip_far_too_long_is_refused_before_routing(self):
+        with patch.object(planner, "find_routes") as find_routes:
+            with self.assertRaisesRegex(TripError, "about .* two parts"):
+                planner.plan((23.81, 90.41), (51.5, -0.12), None, 40_000, 50)
+        find_routes.assert_not_called()
+
 class TruckAccessTests(SimpleTestCase):
     """Roads mapped as closed to trucks are a last resort, and are always flagged."""
 
@@ -122,13 +145,24 @@ class TruckAccessTests(SimpleTestCase):
         paths, calls = self.route((200, {"trip": self.trip}))
         self.assertEqual((paths[0].restricted, calls), (False, 1))
 
-    def test_no_path_is_retried_and_flagged(self):
-        paths, calls = self.route((400, {"error_code": 442}), (200, {"trip": self.trip}))
-        self.assertEqual((paths[0].restricted, calls), (True, 2))
+    def test_a_town_centre_without_truck_roads_looks_further_out(self):
+        no_path = (400, {"error_code": 442})
+        with patch.object(valhalla, "fetch_json", side_effect=[no_path, (200, {"trip": self.trip})]) as fetch:
+            paths = valhalla.route((38, -120), (40, -120), 40_000)
+        wider = fetch.call_args.kwargs["json"]
+        self.assertFalse(paths[0].restricted)
+        self.assertEqual([p["radius"] for p in wider["locations"]], [1500, 1500])
+        self.assertNotIn("hgv_no_access_penalty", wider["costing_options"]["truck"])
 
-    def test_other_refusals_are_not_retried(self):
+    def test_closed_roads_are_the_last_resort_and_flagged(self):
+        no_path = (400, {"error_code": 442})
+        paths, calls = self.route(no_path, no_path, (200, {"trip": self.trip}))
+        self.assertEqual((paths[0].restricted, calls), (True, 3))
+
+    def test_no_route_at_all_is_reported(self):
+        refused = (400, {"error_code": 171})
         with self.assertRaises(TripError):
-            self.route((400, {"error_code": 171}))
+            self.route(refused, refused, refused)
 
 
 class RouteOptionTests(SimpleTestCase):

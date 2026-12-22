@@ -36,3 +36,9 @@ class RecommendTests(SimpleTestCase):
         ranking, result = recommend([route("a", no_travel=50), route("b", no_travel=5)])
         self.assertIsNone(result["route_id"])
         self.assertEqual(ranking, ["b", "a"])
+
+    def test_distance_reasons_carry_their_figures_for_other_units(self):
+        result = recommend([route("a", high=20, hours=5), route("b", high=10)])[1]
+        self.assertEqual(result["distances"], {"level": "High-risk", "best_mi": 10, "next_mi": 20})
+        result = recommend([route("a", hours=11), route("b", hours=10)])[1]
+        self.assertIsNone(result["distances"])

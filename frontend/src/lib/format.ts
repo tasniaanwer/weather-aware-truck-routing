@@ -40,6 +40,3 @@ export function duration(seconds: number) {
   const hours = Math.floor(minutes / 60)
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
 }
-
-export const miles = (value: number) =>
-  `${value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 1 : 0 })} mi`

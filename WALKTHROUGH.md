@@ -7,7 +7,8 @@ away. This app checks the weather at each point for the hour the truck arrives.
 
 **0:30 Plan a trip.** Enter a trip over 40,000 lb. Read out the recommendation and its reason.
 Compare the three cards: time, distance, risk strip. Select each route on the map.
-Choose Edit trip to bring the form back.
+Choose Edit trip to bring the form back. Switch to km · kg to show the same plan in metric units,
+and mention that any country works, for example Dhaka to Chittagong.
 
 **2:00 Checkpoints.** Hover over one and read its ETA, wind, rain, snow and level. Point out the
 timezone change in the table.
