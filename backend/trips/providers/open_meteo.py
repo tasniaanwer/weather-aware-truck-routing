@@ -62,7 +62,8 @@ def _request(cells, **params):
         **UNITS,
         **params,
     }
-    _, body = fetch_json("weather", "GET", URL, params=query)
+    # Usually two or three seconds; a rare slow answer is better asked again than waited out.
+    _, body = fetch_json("weather", "GET", URL, timeout=20, retry_slow=True, params=query)
     return body if isinstance(body, list) else [body]
 
 

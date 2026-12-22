@@ -19,24 +19,28 @@ def _session():
     return _local.session
 
 
-def _send(method, url, **kwargs):
+def _send(method, url, retry_slow, **kwargs):
     """Send once, and once more after a brief failure. Every call here only reads data."""
     try:
         response = _session().request(method, url, **kwargs)
         if response.status_code not in BRIEF_FAILURES:
             return response
     except requests.Timeout:
-        raise  # already waited long enough
+        if not retry_slow:
+            raise  # already waited long enough
     except requests.ConnectionError:
         pass  # often an idle connection the server has closed
     time.sleep(1)
     return _session().request(method, url, **kwargs)
 
 
-def fetch_json(service, method, url, timeout=30, accept_status=(), **kwargs):
-    """Return (status, body). Any error status not in accept_status raises ProviderError."""
+def fetch_json(service, method, url, timeout=30, accept_status=(), retry_slow=False, **kwargs):
+    """Return (status, body). Any error status not in accept_status raises ProviderError.
+
+    `retry_slow` asks once more after a timeout, for a service that is usually quick.
+    """
     try:
-        response = _send(method, url, timeout=timeout, **kwargs)
+        response = _send(method, url, retry_slow, timeout=timeout, **kwargs)
         if response.status_code == 429:
             advice = ", or use a wider checkpoint spacing" if service == "weather" else ""
             raise ProviderError(

@@ -14,11 +14,11 @@ def response(status=200, body=None):
 
 
 class FetchTests(SimpleTestCase):
-    def fetch(self, *outcomes, service="place search"):
+    def fetch(self, *outcomes, service="place search", **options):
         session = Mock(request=Mock(side_effect=outcomes))
         with patch.object(http, "_session", return_value=session), patch.object(http.time, "sleep"):
             try:
-                return http.fetch_json(service, "GET", "https://example.test")
+                return http.fetch_json(service, "GET", "https://example.test", **options)
             finally:
                 self.calls = session.request.call_count
 
@@ -32,6 +32,12 @@ class FetchTests(SimpleTestCase):
             with self.assertRaises(ProviderError):
                 self.fetch(timeout)
             self.assertEqual(self.calls, 1)
+
+    def test_a_usually_quick_service_is_asked_again_after_a_timeout(self):
+        outcome = self.fetch(requests.ReadTimeout(), response(body=[1]), retry_slow=True)
+        self.assertEqual((outcome, self.calls), ((200, [1]), 2))
+        with self.assertRaises(ProviderError):
+            self.fetch(requests.ReadTimeout(), requests.ReadTimeout(), retry_slow=True)
 
     def test_rate_limit_advice_fits_the_service(self):
         with self.assertRaisesRegex(ProviderError, "wider checkpoint"):
